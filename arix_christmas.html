@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arix Signature Christmas Tree</title>
+    <!-- 外部样式与字体 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Montserrat:wght@300;400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #01160e;
+            color: #d4af37;
+            font-family: 'Montserrat', sans-serif;
+            overflow: hidden;
+        }
+        h1, h2, h3, .luxury-font {
+            font-family: 'Cinzel', serif;
+        }
+        @keyframes fade-in {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fade-in 1.2s ease-out forwards;
+        }
+    </style>
+
+    <!-- 库依赖映射 -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom": "https://esm.sh/react-dom@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "three": "https://esm.sh/three@0.160.0",
+        "@react-three/fiber": "https://esm.sh/@react-three/fiber@8.15.11?external=react,three",
+        "@react-three/drei": "https://esm.sh/@react-three/drei@9.88.16?external=react,three,@react-three/fiber",
+        "@react-three/postprocessing": "https://esm.sh/@react-three/postprocessing@2.15.11?external=react,three,@react-three/fiber"
+      }
+    }
+    </script>
+
+    <!-- Babel 用于在浏览器中运行 JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useMemo, useRef, useEffect, Suspense } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import * as THREE from 'three';
+        import { Canvas, useFrame } from '@react-three/fiber';
+        import { OrbitControls, PerspectiveCamera, Environment, ContactShadows } from '@react-three/drei';
+        import { EffectComposer, Bloom, Noise, Vignette, ChromaticAberration } from '@react-three/postprocessing';
+
+        // --- CONSTANTS ---
+        const COLORS = {
+            EMERALD_DEEP: '#01261a',
+            EMERALD_BRIGHT: '#0a5c36',
+            GOLD_METALLIC: '#d4af37',
+            GOLD_BRIGHT: '#f9e27d',
+            GOLD_DEEP: '#c5a028',
+            WHITE_GLOW: '#ffffff',
+        };
+
+        const GIFT_PALETTE = ['#0a5c36', '#ff0000', '#6a0dad', '#0044cc', '#ff007f'];
+
+        const TREE_CONFIG = {
+            HEIGHT: 12,
+            BASE_RADIUS: 4,
+            FOLIAGE_COUNT: 45000,
+            ORNAMENT_COUNT: 600,
+            SCATTER_RADIUS: 15,
+        };
+
+        const TreeState = {
+            SCATTERED: 0,
+            TREE_SHAPE: 1,
+        };
+
+        // --- UTILS ---
+        const generatePositions = (count) => {
+            const treePositions = new Float32Array(count * 3);
+            const scatterPositions = new Float32Array(count * 3);
+            const randomSeeds = new Float32Array(count);
+
+            for (let i = 0; i < count; i++) {
+                let u = Math.random();
+                if (i > count * 0.7) u = Math.pow(Math.random(), 0.5);
+
+                const y = TREE_CONFIG.HEIGHT * (1 - Math.pow(1 - u, 1 / 3));
+                const progress = y / TREE_CONFIG.HEIGHT;
+                const radiusAtHeight = (1 - progress) * TREE_CONFIG.BASE_RADIUS;
+                const theta = progress * Math.PI * 25 + Math.random() * Math.PI * 2;
+                const r = radiusAtHeight * (0.1 + Math.random() * 0.9);
+                
+                treePositions[i * 3 + 0] = Math.cos(theta) * r;
+                treePositions[i * 3 + 1] = y - TREE_CONFIG.HEIGHT / 2;
+                treePositions[i * 3 + 2] = Math.sin(theta) * r;
+
+                const sTheta = Math.random() * Math.PI * 2;
+                const sPhi = Math.acos(2 * Math.random() - 1);
+                const sDist = Math.pow(Math.random(), 0.5) * TREE_CONFIG.SCATTER_RADIUS;
+                scatterPositions[i * 3 + 0] = sDist * Math.sin(sPhi) * Math.cos(sTheta);
+                scatterPositions[i * 3 + 1] = sDist * Math.sin(sPhi) * Math.sin(sTheta);
+                scatterPositions[i * 3 + 2] = sDist * Math.cos(sPhi);
+
+                randomSeeds[i] = Math.random();
+            }
+            return { treePositions, scatterPositions, randomSeeds };
+        };
+
+        // --- COMPONENTS ---
+
+        const BackgroundStars = () => {
+            const pointsRef = useRef();
+            const count = 3000;
+            const [positions, sizes, randoms] = useMemo(() => {
+                const pos = new Float32Array(count * 3);
+                const sz = new Float32Array(count);
+                const rnd = new Float32Array(count);
+                for (let i = 0; i < count; i++) {
+                    const r = 30 + Math.random() * 20;
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.acos(2 * Math.random() - 1);
+                    pos[i * 3 + 0] = r * Math.sin(phi) * Math.cos(theta);
+                    pos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                    pos[i * 3 + 2] = r * Math.cos(phi);
+                    sz[i] = 0.5 + Math.random() * 1.5;
+                    rnd[i] = Math.random();
+                }
+                return [pos, sz, rnd];
+            }, []);
+
+            const uniforms = useMemo(() => ({
+                uTime: { value: 0 },
+                uColor: { value: new THREE.Color(COLORS.GOLD_BRIGHT) },
+            }), []);
+
+            useFrame((state) => {
+                if (pointsRef.current) {
+                    pointsRef.current.rotation.y = state.clock.elapsedTime * 0.015;
+                    pointsRef.current.rotation.x = state.clock.elapsedTime * 0.005;
+                    uniforms.uTime.value = state.clock.elapsedTime;
+                }
+            });
+
+            return (
+                <points ref={pointsRef}>
+                    <bufferGeometry>
+                        <bufferAttribute attach="attributes-position" count={count} array={positions} itemSize={3} />
+                        <bufferAttribute attach="attributes-aSize" count={count} array={sizes} itemSize={1} />
+                        <bufferAttribute attach="attributes-aRandom" count={count} array={randoms} itemSize={1} />
+                    </bufferGeometry>
+                    <shaderMaterial
+                        transparent depthWrite={false} blending={THREE.AdditiveBlending} uniforms={uniforms}
+                        vertexShader={`
+                            uniform float uTime;
+                            attribute float aSize;
+                            attribute float aRandom;
+                            varying float vOpacity;
+                            void main() {
+                                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                                float twinkle = sin(uTime * 0.5 + aRandom * 10.0) * 0.5 + 0.5;
+                                vOpacity = (0.1 + twinkle * 0.4) * (1.0 - smoothstep(40.0, 50.0, length(position)));
+                                gl_PointSize = aSize * (300.0 / -mvPosition.z);
+                                gl_Position = projectionMatrix * mvPosition;
+                            }
+                        `}
+                        fragmentShader={`
+                            uniform vec3 uColor;
+                            varying float vOpacity;
+                            void main() {
+                                float d = distance(gl_PointCoord, vec2(0.5));
+                                if (d > 0.5) discard;
+                                float alpha = smoothstep(0.5, 0.0, d) * vOpacity;
+                                gl_FragColor = vec4(uColor, alpha);
+                            }
+                        `}
+                    />
+                </points>
+            );
+        };
+
+        const Foliage = ({ progress }) => {
+            const pointsRef = useRef();
+            const { treePositions, scatterPositions, randomSeeds } = useMemo(
+                () => generatePositions(TREE_CONFIG.FOLIAGE_COUNT), []
+            );
+            const uniforms = useMemo(() => ({
+                uTime: { value: 0 },
+                uProgress: { value: 0 },
+                uColorDeep: { value: new THREE.Color(COLORS.EMERALD_DEEP) },
+                uColorGold: { value: new THREE.Color(COLORS.GOLD_BRIGHT) },
+            }), []);
+
+            useFrame((state) => {
+                if (pointsRef.current) {
+                    uniforms.uTime.value = state.clock.elapsedTime;
+                    uniforms.uProgress.value = THREE.MathUtils.lerp(uniforms.uProgress.value, progress, 0.05);
+                }
+            });
+
+            return (
+                <points ref={pointsRef}>
+                    <bufferGeometry>
+                        <bufferAttribute attach="attributes-position" count={TREE_CONFIG.FOLIAGE_COUNT} array={scatterPositions} itemSize={3} />
+                        <bufferAttribute attach="attributes-targetPosition" count={TREE_CONFIG.FOLIAGE_COUNT} array={treePositions} itemSize={3} />
+                        <bufferAttribute attach="attributes-aRandom" count={TREE_CONFIG.FOLIAGE_COUNT} array={randomSeeds} itemSize={1} />
+                    </bufferGeometry>
+                    <shaderMaterial
+                        transparent depthWrite={false} blending={THREE.AdditiveBlending} uniforms={uniforms}
+                        vertexShader={`
+                            uniform float uTime;
+                            uniform float uProgress;
+                            attribute vec3 targetPosition;
+                            attribute float aRandom;
+                            varying float vRandom;
+                            varying vec3 vPos;
+                            varying float vHeightFactor;
+                            void main() {
+                                vRandom = aRandom;
+                                vec3 pos = mix(position, targetPosition, uProgress);
+                                float h = (pos.y + ${TREE_CONFIG.HEIGHT.toFixed(1)} / 2.0) / ${TREE_CONFIG.HEIGHT.toFixed(1)};
+                                vHeightFactor = h;
+                                float stability = mix(1.0, 1.0 - h * 0.7, uProgress);
+                                float wave = sin(uTime * 1.5 + aRandom * 20.0) * 0.06 * stability;
+                                pos += vec3(wave, wave * 0.3, wave);
+                                vPos = pos;
+                                vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                                float sizeMultiplier = mix(1.0, 0.7, h * uProgress);
+                                gl_PointSize = (25.0 + aRandom * 15.0) * sizeMultiplier * (1.0 / -mvPosition.z);
+                                gl_Position = projectionMatrix * mvPosition;
+                            }
+                        `}
+                        fragmentShader={`
+                            uniform vec3 uColorDeep;
+                            uniform vec3 uColorGold;
+                            varying float vRandom;
+                            varying vec3 vPos;
+                            varying float vHeightFactor;
+                            void main() {
+                                float dist = distance(gl_PointCoord, vec2(0.5));
+                                if (dist > 0.5) discard;
+                                float alpha = smoothstep(0.5, 0.1, dist);
+                                vec3 color = mix(uColorDeep, uColorGold, vRandom * 0.4);
+                                float shimmer = pow(sin(vPos.y * 3.0 + vRandom * 12.0 + vPos.x * 2.0), 4.0);
+                                color = mix(color, vec3(1.0, 0.95, 0.7), shimmer * 0.6);
+                                gl_FragColor = vec4(color, alpha * 0.85);
+                            }
+                        `}
+                    />
+                </points>
+            );
+        };
+
+        const Ornaments = ({ progress }) => {
+            const sphereRef = useRef();
+            const giftRef = useRef();
+            const sparkRef = useRef();
+            const starRef = useRef();
+            const starGlowRef = useRef();
+
+            const count = TREE_CONFIG.ORNAMENT_COUNT + 100;
+            const sphereCount = Math.floor(count * 0.3);
+            const giftCount = Math.floor(count * 0.4);
+            const sparkCount = Math.floor(count * 0.3);
+
+            const ornamentData = useMemo(() => generatePositions(count), [count]);
+            const dummy = useMemo(() => new THREE.Object3D(), []);
+            const currentProgressRef = useRef(0);
+
+            const starGeometry = useMemo(() => {
+                const shape = new THREE.Shape();
+                const pts = 5;
+                for (let i = 0; i < pts * 2; i++) {
+                    const radius = i % 2 === 0 ? 0.8 : 0.35;
+                    const angle = (i * Math.PI) / pts - Math.PI / 2;
+                    const x = Math.cos(angle) * radius;
+                    const y = Math.sin(angle) * radius;
+                    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+                }
+                shape.closePath();
+                return new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3 });
+            }, []);
+
+            useEffect(() => {
+                if (giftRef.current) {
+                    for (let i = 0; i < giftCount; i++) {
+                        giftRef.current.setColorAt(i, new THREE.Color(GIFT_PALETTE[i % GIFT_PALETTE.length]));
+                    }
+                    giftRef.current.instanceColor.needsUpdate = true;
+                }
+                if (sparkRef.current) {
+                    for (let i = 0; i < sparkCount; i++) {
+                        const isGold = ornamentData.randomSeeds[i + sphereCount + giftCount] > 0.4;
+                        sparkRef.current.setColorAt(i, new THREE.Color(isGold ? COLORS.GOLD_BRIGHT : COLORS.WHITE_GLOW));
+                    }
+                    sparkRef.current.instanceColor.needsUpdate = true;
+                }
+            }, []);
+
+            useFrame((state) => {
+                currentProgressRef.current = THREE.MathUtils.lerp(currentProgressRef.current, progress, 0.05);
+                const time = state.clock.elapsedTime;
+                const p = currentProgressRef.current;
+
+                if (starRef.current) {
+                    const topY = TREE_CONFIG.HEIGHT / 2 + 0.6;
+                    const pos = new THREE.Vector3().lerpVectors(new THREE.Vector3(0, 12, 0), new THREE.Vector3(0, topY, 0), p);
+                    pos.y += Math.sin(time * 2.0) * 0.15 * p;
+                    starRef.current.position.copy(pos);
+                    starRef.current.rotation.y = time * 0.8;
+                    starRef.current.scale.setScalar(p * 1.2);
+                    starRef.current.material.emissiveIntensity = 2.0 + Math.sin(time * 3.0) * 1.0;
+                    if (starGlowRef.current) starGlowRef.current.intensity = (5 + Math.sin(time * 4.0) * 2) * p;
+                }
+
+                const updateInstance = (mesh, startIdx, i, baseScale, isGift = false) => {
+                    const idx = startIdx + i;
+                    const seed = ornamentData.randomSeeds[idx];
+                    const sPos = new THREE.Vector3(ornamentData.scatterPositions[idx*3], ornamentData.scatterPositions[idx*3+1], ornamentData.scatterPositions[idx*3+2]);
+                    const tPos = new THREE.Vector3(ornamentData.treePositions[idx*3], ornamentData.treePositions[idx*3+1], ornamentData.treePositions[idx*3+2]);
+                    const pos = new THREE.Vector3().lerpVectors(sPos, tPos, p);
+                    const hf = (pos.y + TREE_CONFIG.HEIGHT / 2) / TREE_CONFIG.HEIGHT;
+                    pos.y += Math.sin(time * 1.0 + seed * 15.0) * 0.08 * (1.0 - hf * 0.6) * p;
+                    dummy.position.copy(pos);
+                    const scale = baseScale * (0.8 + seed * 0.5) * THREE.MathUtils.lerp(1.0, 0.55, Math.pow(hf, 1.5));
+                    if (isGift) {
+                        dummy.scale.set(scale * (0.9 + seed * 0.3), scale * (0.9 + (seed * 2.0 % 0.3)), scale);
+                        dummy.rotation.set(time * 0.2 + idx, time * 0.3, time * 0.1);
+                    } else {
+                        dummy.scale.setScalar(scale);
+                        dummy.rotation.y = time * 0.5 + seed * 6.28;
+                    }
+                    dummy.updateMatrix();
+                    mesh.setMatrixAt(i, dummy.matrix);
+                };
+
+                if (sphereRef.current) {
+                    for (let i = 0; i < sphereCount; i++) updateInstance(sphereRef.current, 0, i, 0.16);
+                    sphereRef.current.instanceMatrix.needsUpdate = true;
+                }
+                if (giftRef.current) {
+                    for (let i = 0; i < giftCount; i++) updateInstance(giftRef.current, sphereCount, i, 0.22, true);
+                    giftRef.current.instanceMatrix.needsUpdate = true;
+                }
+                if (sparkRef.current) {
+                    for (let i = 0; i < sparkCount; i++) {
+                        const idx = i + sphereCount + giftCount;
+                        const seed = ornamentData.randomSeeds[idx];
+                        const sPos = new THREE.Vector3(ornamentData.scatterPositions[idx*3], ornamentData.scatterPositions[idx*3+1], ornamentData.scatterPositions[idx*3+2]);
+                        const tPos = new THREE.Vector3(ornamentData.treePositions[idx*3], ornamentData.treePositions[idx*3+1], ornamentData.treePositions[idx*3+2]);
+                        const pos = new THREE.Vector3().lerpVectors(sPos, tPos, p);
+                        const twinkle = Math.sin(time * 4.0 + seed * 100.0) * 0.5 + 0.5;
+                        dummy.position.copy(pos);
+                        dummy.scale.setScalar((0.05 + twinkle * 0.08) * (1.0 + ((pos.y + TREE_CONFIG.HEIGHT / 2) / TREE_CONFIG.HEIGHT) * 0.5));
+                        dummy.updateMatrix();
+                        sparkRef.current.setMatrixAt(i, dummy.matrix);
+                    }
+                    sparkRef.current.instanceMatrix.needsUpdate = true;
+                }
+            });
+
+            return (
+                <group>
+                    <mesh ref={starRef} geometry={starGeometry} castShadow>
+                        <meshStandardMaterial color={COLORS.GOLD_BRIGHT} metalness={1.0} roughness={0.1} emissive={COLORS.GOLD_DEEP} />
+                        <pointLight ref={starGlowRef} color={COLORS.GOLD_BRIGHT} distance={10} />
+                    </mesh>
+                    <instancedMesh ref={sphereRef} args={[null, null, sphereCount]} castShadow>
+                        <sphereGeometry args={[1, 16, 16]} />
+                        <meshStandardMaterial color={COLORS.GOLD_METALLIC} metalness={1.0} roughness={0.02} emissive={COLORS.GOLD_DEEP} emissiveIntensity={0.8} />
+                    </instancedMesh>
+                    <instancedMesh ref={giftRef} args={[null, null, giftCount]} castShadow>
+                        <boxGeometry args={[1, 1, 1]} />
+                        <meshStandardMaterial metalness={0.9} roughness={0.05} emissive={new THREE.Color(0.1, 0.1, 0.1)} emissiveIntensity={0.4} />
+                    </instancedMesh>
+                    <instancedMesh ref={sparkRef} args={[null, null, sparkCount]}>
+                        <octahedronGeometry args={[1, 0]} />
+                        <meshStandardMaterial emissiveIntensity={12.0} toneMapped={false} />
+                    </instancedMesh>
+                </group>
+            );
+        };
+
+        const Scene = ({ state }) => {
+            const progress = state === TreeState.TREE_SHAPE ? 1 : 0;
+            return (
+                <Canvas shadows dpr={[1, 2]}>
+                    <color attach="background" args={['#000805']} />
+                    <fog attach="fog" args={['#000805', 5, 60]} />
+                    <PerspectiveCamera makeDefault position={[0, 1, 18]} fov={35} />
+                    <OrbitControls enablePan={false} minDistance={6} maxDistance={30} autoRotate autoRotateSpeed={0.6} target={[0, 0, 0]} />
+                    <Suspense fallback={null}>
+                        <Environment preset="night" />
+                        <ambientLight intensity={0.5} />
+                        <pointLight position={[15, 15, 15]} intensity={3.5} color={COLORS.GOLD_BRIGHT} />
+                        <pointLight position={[-15, -10, -15]} intensity={2.0} color={COLORS.EMERALD_BRIGHT} />
+                        <spotLight position={[0, 20, 5]} intensity={5} angle={0.5} penumbra={1} castShadow color={COLORS.WHITE_GLOW} />
+                        <BackgroundStars />
+                        <group position={[0, -1, 0]}>
+                            <Foliage progress={progress} />
+                            <Ornaments progress={progress} />
+                            <ContactShadows position={[0, -6.1, 0]} opacity={0.8} scale={30} blur={2.5} far={10} resolution={512} color={COLORS.EMERALD_DEEP} />
+                        </group>
+                        <EffectComposer disableNormalPass>
+                            <Bloom luminanceThreshold={0.1} mipmapBlur intensity={2.2} radius={0.6} />
+                            <ChromaticAberration offset={new THREE.Vector2(0.001, 0.001)} />
+                            <Noise opacity={0.04} />
+                            <Vignette eskil={false} offset={0.2} darkness={1.3} />
+                        </EffectComposer>
+                    </Suspense>
+                </Canvas>
+            );
+        };
+
+        const Overlay = ({ state, setState }) => (
+            <div className="fixed inset-0 pointer-events-none flex flex-col justify-between p-8 md:p-12 z-10">
+                <div className="flex justify-between items-start">
+                    <div className="animate-fade-in pointer-events-auto">
+                        <div className="mb-4">
+                            <p className="text-[#f9e27d]/80 text-[10px] md:text-xs uppercase tracking-[0.4em] font-medium drop-shadow-sm">
+                                圣诞快乐 to 荣耀鱼
+                            </p>
+                        </div>
+                        <h1 className="text-4xl md:text-6xl text-[#d4af37] tracking-widest font-bold">ARIX</h1>
+                        <p className="text-[#0a5c36] text-sm md:text-lg uppercase tracking-[0.3em] font-light">Signature Interactive</p>
+                    </div>
+                    <div className="text-right pointer-events-auto">
+                        <p className="text-[#d4af37] text-xs uppercase tracking-widest font-semibold opacity-60">Est. 2024</p>
+                    </div>
+                </div>
+                <div className="flex flex-col items-center gap-6">
+                    <div className="pointer-events-auto flex gap-4 md:gap-8 bg-black/30 backdrop-blur-xl border border-[#d4af37]/20 p-2 rounded-full px-6 py-3">
+                        <button onClick={() => setState(TreeState.SCATTERED)} className={`px-4 py-2 uppercase tracking-widest text-xs md:text-sm transition-all duration-500 rounded-full ${state === TreeState.SCATTERED ? 'bg-[#d4af37] text-[#01261a] font-bold shadow-[0_0_20px_rgba(212,175,55,0.4)]' : 'text-[#d4af37] hover:text-[#f9e27d]'}`}>Disperse</button>
+                        <button onClick={() => setState(TreeState.TREE_SHAPE)} className={`px-4 py-2 uppercase tracking-widest text-xs md:text-sm transition-all duration-500 rounded-full ${state === TreeState.TREE_SHAPE ? 'bg-[#d4af37] text-[#01261a] font-bold shadow-[0_0_20px_rgba(212,175,55,0.4)]' : 'text-[#d4af37] hover:text-[#f9e27d]'}`}>Assemble</button>
+                    </div>
+                    <div className="text-center">
+                        <h2 className="text-[#d4af37] text-xl md:text-2xl luxury-font mb-1">{state === TreeState.TREE_SHAPE ? 'Grand Emerald Fir' : 'Stellar Fusion'}</h2>
+                        <p className="text-[#0a5c36] text-[10px] md:text-xs uppercase tracking-[0.5em]">A Cinematic Digital Experience</p>
+                    </div>
+                </div>
+            </div>
+        );
+
+        const App = () => {
+            const [treeState, setTreeState] = useState(TreeState.TREE_SHAPE);
+            return (
+                <main className="w-full h-screen bg-[#01160e] relative">
+                    <div className="absolute inset-0 z-0"><Scene state={treeState} /></div>
+                    <div className="absolute inset-4 border border-[#d4af37]/10 pointer-events-none z-20" />
+                    <div className="absolute inset-8 border border-[#d4af37]/5 pointer-events-none z-20" />
+                    <Overlay state={treeState} setState={setTreeState} />
+                    <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-black/60 via-transparent to-black/30 z-5" />
+                    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 opacity-40 pointer-events-none">
+                        <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M20 2L24.5 13.5H36L27 21L30.5 32.5L20 26L9.5 32.5L13 21L4 13.5H15.5L20 2Z" fill="#d4af37" />
+                        </svg>
+                    </div>
+                </main>
+            );
+        };
+
+        const container = document.getElementById('root');
+        const root = createRoot(container);
+        root.render(<App />);
+    </script>
+</body>
+</html>
